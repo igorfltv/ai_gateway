@@ -1,4 +1,5 @@
 import { icon } from './icons.js'
+import { profileChanges } from './profile-changes.js'
 
 const app = document.querySelector('#app')
 const notice = document.querySelector('#notice')
@@ -11,8 +12,10 @@ const date = (value) => new Intl.DateTimeFormat('ru', { dateStyle: 'medium', tim
 let session
 let profile
 let employee
+const setupParams = new URLSearchParams(location.search)
 let platform = /Windows/i.test(navigator.userAgent) ? 'windows' : 'unix'
-let onboardingClient = 'desktop'
+if (['windows', 'unix'].includes(setupParams.get('os'))) platform = setupParams.get('os')
+let onboardingClient = setupParams.get('client') === 'terminal' ? 'terminal' : 'desktop'
 let noticeTimer
 let modelIndex = 0
 
@@ -32,6 +35,38 @@ function announce(message, error = false) {
   notice.dataset.error = String(error)
   notice.textContent = message
   noticeTimer = setTimeout(() => { notice.textContent = '' }, 5500)
+}
+
+function confirmAction(invoker, { title, description, content = '', accept, cancel = 'Отмена', danger = false }) {
+  const dialog = document.createElement('dialog')
+  dialog.className = 'action-dialog'
+  dialog.setAttribute('aria-labelledby', 'action-title')
+  dialog.setAttribute('aria-describedby', 'action-description')
+  dialog.innerHTML = `<header><h1 id="action-title">${text(title)}</h1><p id="action-description">${text(description)}</p></header>${content ? `<div class="dialog-content">${content}</div>` : ''}<form method="dialog"><button class="button secondary" value="cancel" autofocus>${text(cancel)}</button><button class="button ${danger ? 'destructive' : ''}" value="accept">${text(accept)}</button></form>`
+  document.body.append(dialog)
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => {
+      const approved = dialog.returnValue === 'accept'
+      dialog.remove()
+      resolve(approved)
+    }, { once: true })
+    invoker?.focus({ preventScroll: true })
+    dialog.showModal()
+  })
+}
+function displayValue(value) {
+  if (typeof value === 'boolean') return value ? 'Включён' : 'Выключен'
+  if (typeof value === 'number') return number(value)
+  return typeof value === 'object' ? json(value) : value
+}
+function reviewMarkup(groups) {
+  return groups.map((group) => `<section class="change-group"><h2>${text(group.title)}</h2><ul>${group.items.map((item) => `<li><div class="change-title"><strong>${text(item.title)}</strong>${item.kind ? `<span>${text(item.kind)}</span>` : ''}</div>
+    ${item.fields.map((field) => {
+      const old = text(displayValue(field.before))
+      const updated = text(displayValue(field.after))
+      if (field.multiline || typeof field.after === 'object') return `<details><summary>${text(field.label)}</summary>${field.before !== undefined ? `<h3>Опубликовано</h3><pre>${old}</pre>` : ''}<h3>После публикации</h3><pre>${updated}</pre></details>`
+      return `<div class="change-value"><span>${text(field.label)}</span><div>${field.before !== undefined ? `<del><span class="sr-only">Было </span>${old}</del><span aria-hidden="true"> → </span>` : ''}<strong><span class="sr-only">Станет </span>${updated}</strong></div></div>`
+    }).join('')}</li>`).join('')}</ul></section>`).join('')
 }
 
 const navIcons = { '/employee': 'workspace', '/onboarding': 'guide', '/admin': 'sliders' }
@@ -132,7 +167,7 @@ function filterCatalog(input) {
 function deviceRows(devices) {
   if (!devices.length) return `<div class="empty-state"><span class="icon-tile">${icon('device')}</span><div><strong>Пока нет подключённых устройств</strong><p>После первого входа в OpenCode устройство появится здесь.</p></div></div>`
   return `<div class="table-wrap" role="region" aria-labelledby="devices-title" tabindex="0"><table><thead><tr><th scope="col">Устройство</th><th scope="col">Доступ до</th><th scope="col"><span class="sr-only">Управление доступом</span></th></tr></thead>
-    <tbody>${devices.map((item) => `<tr><th scope="row"><span>${text(item.label)}</span><small class="device-created">Подключено ${date(item.created)}</small></th><td><span class="cell-label" aria-hidden="true">Доступ до</span>${date(item.expires)}</td><td><button type="button" class="link-button danger" data-revoke="${text(item.id)}" aria-label="Завершить сессию ${text(item.label)}">Завершить сессию</button></td></tr>`).join('')}</tbody></table></div>`
+    <tbody>${devices.map((item) => `<tr><th scope="row"><span>${text(item.label)}</span><small class="device-created">Подключено ${date(item.created)}</small></th><td><span class="cell-label" aria-hidden="true">Доступ до</span>${date(item.expires)}</td><td><button type="button" class="link-button danger" data-revoke="${text(item.id)}" aria-label="Отозвать доступ устройства ${text(item.label)}">Отозвать доступ</button></td></tr>`).join('')}</tbody></table></div>`
 }
 function employeeIntegration(item) {
   const id = text(item.id)
@@ -151,8 +186,8 @@ function employeeOverview() {
   const used = devices.some((item) => item.first_model)
   const model = models.find((item) => item.id === defaultModel)
   const expiring = devices.reduce((earliest, item) => item.expires < earliest.expires ? item : earliest)
-  return `<section class="access-overview"><div class="access-lead"><span class="access-icon">${icon(used ? 'shield' : 'device')}</span><div><h2>${used ? 'Доступ к OpenCode активен' : 'Отправьте первый запрос'}</h2><p>${used ? 'Управляйте доступом устройств и подключёнными сервисами.' : 'Устройство подключено. Выберите корпоративную модель в OpenCode и отправьте ей сообщение.'}</p></div></div>
-    <dl class="access-facts"><div><dt>Модель по умолчанию</dt><dd><a href="#models" data-open-area="models">${text(model?.name ?? defaultModel)} ${icon('chevron')}</a></dd></div><div><dt>Ближайшее окончание доступа</dt><dd><a href="#devices" data-open-area="devices">${date(expiring.expires)} ${icon('chevron')}</a></dd></div></dl></section>`
+  return `<section class="access-overview"><div class="access-lead"><span class="access-icon">${icon(used ? 'shield' : 'device')}</span><div><h2>${used ? 'Доступ к OpenCode активен' : 'Отправьте первый запрос'}</h2><p>${used ? 'Управляйте доступом устройств и подключёнными сервисами.' : 'Устройство подключено. Выберите корпоративную модель в OpenCode и отправьте ей сообщение.'}</p>${used ? '' : '<button class="link-button" type="button" data-action="check-access">Проверить первый запрос</button>'}</div></div>
+    <dl class="access-facts"><div><dt>Модель по умолчанию</dt><dd><a href="#models" data-open-area="models">${text(model?.name ?? defaultModel)} ${icon('chevron')}</a></dd></div><div><dt>Доступ устройства до</dt><dd><a href="#devices" data-open-area="devices">${date(expiring.expires)} ${icon('chevron')}</a><small>${text(expiring.label)}</small></dd></div></dl></section>`
 }
 function employeeArea(fragment) {
   if (Object.hasOwn(employeeSections, fragment)) return fragment
@@ -171,7 +206,7 @@ function renderEmployee() {
   const counts = { devices: devices.length, integrations: integrations.length, models: models.length }
   layout(sectionTitle('Мой кабинет', '', `<a class="button secondary" id="add-device" href="/onboarding" ${devices.length ? '' : 'hidden'}>${icon('plus')}Подключить устройство</a>`) +
     `<div id="employee-overview">${employeeOverview()}</div><nav class="section-nav" aria-label="Ресурсы сотрудника">${Object.entries(employeeSections).map(([id, label]) => `<a href="#${id}" data-employee-link="${id}">${label}<span class="nav-count" id="count-${id}">${number(counts[id])}</span></a>`).join('')}</nav>
-    <section data-employee-area="devices" class="panel group"><div class="panel-heading"><h2 id="devices-title" tabindex="-1">Ваши устройства</h2><p>При отзыве доступа на выбранном устройстве потребуется снова войти в OpenCode.</p></div><div id="device-list">${deviceRows(devices)}</div></section>
+    <section data-employee-area="devices" class="panel group"><div class="panel-heading"><h2 id="devices-title" tabindex="-1">Ваши устройства</h2><p>Отозвать доступ можно отдельно для каждого устройства.</p></div><div id="device-list">${deviceRows(devices)}</div></section>
     <section data-employee-area="integrations" class="panel group" hidden><div class="panel-heading row"><div><h2>Интеграции MCP</h2><p>Подключите сервисы, чтобы использовать их инструменты в OpenCode.</p></div>${integrations.length > 5 ? searchField('integration-list', 'Найти интеграцию') : ''}</div>
       <div id="integration-list" data-filter-list>${integrations.length ? integrations.map(employeeIntegration).join('') : '<p class="empty">Сервисы появятся здесь, когда администратор добавит их в каталог.</p>'}${noMatches}</div></section>
     <section data-employee-area="models" class="panel group" hidden><div class="panel-heading row"><div><h2 id="models-title">Доступные модели</h2><p>В терминале список моделей открывает команда <code>/models</code>.</p></div>${models.length > 5 ? searchField('model-list', 'Найти модель') : ''}</div>
@@ -179,13 +214,16 @@ function renderEmployee() {
       ${models.map((item) => `<tr data-search-key="${searchKey(item.name, item.id)}"><th scope="row">${text(item.name)}${item.id === defaultModel ? '<small class="default-label">По умолчанию</small>' : ''}</th><td><span class="cell-label" aria-hidden="true">Идентификатор</span><code>company/${text(item.id)}</code></td><td class="numeric"><span class="cell-label" aria-hidden="true">Контекст, токены</span>${number(item.context)}</td></tr>`).join('')}</tbody></table></div>${noMatches}</div></section>`)
   showEmployeeArea(location.hash.slice(1))
 }
+function updateDevices() {
+  document.querySelector('#add-device').hidden = !employee.devices.length
+  document.querySelector('#employee-overview').innerHTML = employeeOverview()
+  document.querySelector('#device-list').innerHTML = deviceRows(employee.devices)
+  document.querySelector('#count-devices').textContent = number(employee.devices.length)
+}
 async function refreshEmployeeItem(id, device = false) {
   employee = await api('/api/employee')
   if (device) {
-    document.querySelector('#add-device').hidden = !employee.devices.length
-    document.querySelector('#employee-overview').innerHTML = employeeOverview()
-    document.querySelector('#device-list').innerHTML = deviceRows(employee.devices)
-    document.querySelector('#count-devices').textContent = number(employee.devices.length)
+    updateDevices()
     document.querySelector('#devices-title').focus()
     return
   }
@@ -231,6 +269,7 @@ function mcpCatalog(items) {
 const adminSections = { models: 'Модели', plugins: 'Плагины', configuration: 'Конфигурация', mcp: 'Каталог MCP' }
 function showAdminSection(name) {
   const section = Object.hasOwn(adminSections, name) ? name : 'models'
+  document.querySelector('.profile-banner').hidden = section === 'mcp'
   for (const panel of document.querySelectorAll('[data-admin-section]')) panel.hidden = panel.dataset.adminSection !== section
   for (const link of document.querySelectorAll('[data-admin-link]')) {
     if (link.dataset.adminLink === section) link.setAttribute('aria-current', 'location')
@@ -239,12 +278,13 @@ function showAdminSection(name) {
 }
 function renderAdmin() {
   modelIndex = profile.models.length
-  layout(sectionTitle('Администрирование', 'Управление корпоративным профилем и сервисами OpenCode.') +
-    `<div class="profile-banner"><span class="banner-icon">${icon('sliders')}</span><div class="banner-title"><h2>Корпоративный профиль</h2><p>Версия <b id="profile-revision">v${profile.revision}</b> <span>·</span> Провайдер <b>${text(session.inference)}</b></p></div>
-      <div class="publish-actions"><span id="draft-state" role="status">Опубликован</span><button class="button" form="profile-form" type="submit" disabled>Опубликовать профиль</button></div></div>
-    <nav class="section-nav" aria-label="Настройки шлюза">${Object.entries(adminSections).map(([id, label]) => `<a href="#${id}" data-admin-link="${id}">${label}</a>`).join('')}</nav>
+  layout(sectionTitle('Администрирование', 'Настройки OpenCode для сотрудников компании.') +
+    `<nav class="section-nav" aria-label="Настройки шлюза">${Object.entries(adminSections).map(([id, label]) => `<a href="#${id}" data-admin-link="${id}">${label}</a>`).join('')}</nav>
+    <div class="profile-banner"><span class="banner-icon">${icon('sliders')}</span><div class="banner-title"><h2>Корпоративный профиль</h2><p>Версия <b id="profile-revision">v${profile.revision}</b> <span>·</span> Провайдер <b>${text(session.inference)}</b></p></div>
+      <div class="publish-actions"><span id="draft-state" role="status">Опубликован</span><button class="button" form="profile-form" type="submit" disabled>Проверить изменения ${icon('arrow')}</button></div></div>
     <form id="profile-form" action="/api/admin/profile" method="post" aria-label="Корпоративный профиль" novalidate>
       <p id="profile-error" class="error-text form-error" role="alert" tabindex="-1"></p>
+      <div id="conflict-actions" class="row" hidden><a id="download-draft" class="button secondary small">Скачать отправленный черновик</a><a class="text-action" href="/admin" target="_blank" rel="noopener">Открыть актуальный профиль в новой вкладке ${icon('arrow')}</a></div>
       <section class="panel" data-admin-section="models"><div class="panel-heading row"><div><h2>Каталог моделей</h2><p>Маршруты OpenRouter и лимиты, доступные сотрудникам.</p></div><button type="button" class="button secondary small" data-action="model">${icon('plus')}Добавить модель</button></div>
         <div class="catalog-toolbar">${searchField('model-cards', 'Поиск по названию или ID')}</div>
         <div id="model-cards" data-filter-list>${profile.models.map(modelCard).join('')}${noMatches}</div></section>
@@ -255,7 +295,7 @@ function renderAdmin() {
         <label class="field" for="configuration">Профиль OpenCode · JSONC</label><textarea id="configuration" name="jsonc" rows="11" required spellcheck="false" aria-describedby="profile-hint profile-error">${text(profile.jsonc)}</textarea>
         <details><summary>Опубликованная конфигурация</summary><pre class="preview-code">${text(json(profile.effective))}</pre></details></div></section>
     </form>
-    <section class="panel" data-admin-section="mcp" hidden><div class="panel-heading row"><div><h2>Каталог MCP</h2><p>Изменения сразу применяются в кабинетах сотрудников.</p></div>
+    <section class="panel" data-admin-section="mcp" hidden><p id="mcp-draft" class="mcp-draft" hidden>В корпоративном профиле есть неопубликованные изменения. <a href="#models">Вернуться к профилю</a></p><div class="panel-heading row"><div><h2>Каталог MCP</h2><p>Включение и отключение сервиса сразу меняет его доступность для всех сотрудников.</p></div>
       <button type="button" class="button secondary small" data-action="mcp-form" aria-controls="mcp-form" aria-expanded="false">${icon('plus')}Добавить MCP</button></div>
     <form id="mcp-form" class="mcp-form" action="/api/admin/integrations" method="post" aria-labelledby="mcp-form-heading" hidden>
       <h3 id="mcp-form-heading">Новый MCP-сервер</h3>
@@ -273,6 +313,20 @@ function renderAdmin() {
   showAdminSection(location.hash.slice(1))
   publishedForm = profileSnapshot()
   updateDraftState()
+}
+function clearConflict() {
+  const actions = document.querySelector('#conflict-actions')
+  if (actions.hidden) return
+  const link = actions.querySelector('#download-draft')
+  URL.revokeObjectURL(link.href)
+  link.removeAttribute('href')
+  actions.hidden = true
+}
+function offerConflictRecovery(draft) {
+  const link = document.querySelector('#download-draft')
+  link.href = URL.createObjectURL(new Blob([json(draft)], { type: 'application/json' }))
+  link.download = `opencode-profile-draft-v${draft.revision}.json`
+  document.querySelector('#conflict-actions').hidden = false
 }
 function applyPublishedProfile() {
   document.querySelector('#profile-revision').textContent = `v${profile.revision}`
@@ -367,7 +421,10 @@ function updateDraftState() {
   const label = dirty ? 'Есть изменения' : 'Опубликован'
   if (status.textContent !== label) status.textContent = label
   status.classList.toggle('dirty', dirty)
-  document.querySelector('[form="profile-form"]').disabled = !dirty
+  const review = document.querySelector('[form="profile-form"]')
+  review.hidden = !dirty
+  review.disabled = !dirty
+  document.querySelector('#mcp-draft').hidden = !dirty
   if (dirty) window.addEventListener('beforeunload', warnOnExit)
   else window.removeEventListener('beforeunload', warnOnExit)
 }
@@ -402,8 +459,14 @@ document.addEventListener('change', (event) => {
   if (name === 'onboarding-client') onboardingClient = value
   else if (name === 'onboarding-platform') platform = value
   else return
+  const url = new URL(location.href)
+  url.searchParams.set('client', onboardingClient)
+  url.searchParams.set('os', platform)
+  history.replaceState(history.state, '', url)
+  const requirementsOpen = document.querySelector('.prerequisites').open
   renderOnboarding()
-  document.getElementById(id).focus()
+  document.querySelector('.prerequisites').open = requirementsOpen
+  document.getElementById(id).focus({ preventScroll: true })
 })
 document.addEventListener('click', async (event) => {
   const jump = event.target.closest('[data-open-area]')
@@ -417,6 +480,16 @@ document.addEventListener('click', async (event) => {
   if (!button || button.type === 'submit') return
   const args = button.dataset
   try {
+    if (args.action === 'check-access') {
+      button.disabled = true
+      const latest = await api('/api/employee')
+      employee.devices = latest.devices
+      updateDevices()
+      const next = document.querySelector('[data-action="check-access"], #employee-overview a')
+      next?.focus({ preventScroll: true })
+      if (!latest.devices.length) return announce('У аккаунта больше нет подключённых устройств.')
+      return announce(latest.devices.some((item) => item.first_model) ? 'Первый запрос зарегистрирован.' : 'Шлюз пока ожидает первый запрос с подключённого устройства.')
+    }
     if (args.copy) {
       const command = document.getElementById(args.copy)
       try { await navigator.clipboard.writeText(command.textContent) }
@@ -509,7 +582,11 @@ document.addEventListener('click', async (event) => {
       return
     }
     if (args.revoke || args.detach) {
-      if (args.revoke && !confirm('Завершить сессию этого устройства?')) return
+      const label = args.revoke ? employee.devices.find((device) => device.id === args.revoke)?.label : employee.integrations.find((item) => item.id === args.detach)?.name
+      const approved = await confirmAction(button, args.revoke
+        ? { title: `Отозвать доступ устройства «${label}»?`, description: 'OpenCode на этом устройстве перестанет принимать запросы через шлюз. Чтобы восстановить доступ, потребуется повторный вход.', accept: 'Отозвать доступ', danger: true }
+        : { title: `Отключить «${label}»?`, description: 'Для повторного подключения этой интеграции понадобится ваш токен доступа.', accept: 'Отключить интеграцию', danger: true })
+      if (!approved) return
       button.disabled = true
       const path = args.revoke ? `/api/devices/${args.revoke}` : `/api/integrations/${args.detach}`
       await api(path, { method: 'DELETE' })
@@ -517,6 +594,8 @@ document.addEventListener('click', async (event) => {
       return announce(args.revoke ? 'Сессия завершена.' : 'Интеграция отключена.')
     }
     if (args.adapter) {
+      const service = profile.integrations.find((item) => item.id === args.adapter)
+      if (args.enabled === 'false' && !await confirmAction(button, { title: `Отключить «${service.name}» для всех?`, description: 'Сервис исчезнет из кабинетов сотрудников. Его инструменты перестанут работать в OpenCode до повторного включения.', accept: 'Отключить для всех', danger: true })) return
       button.disabled = true
       await api(`/api/admin/integrations/${args.adapter}`, { method: 'PUT', body: { enabled: args.enabled === 'true' } })
       const item = profile.integrations.find((adapter) => adapter.id === args.adapter)
@@ -530,10 +609,14 @@ document.addEventListener('click', async (event) => {
   } catch (error) { announce(error.message, true) }
   finally { button.disabled = false }
 })
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && event.target.matches('[data-search]')) event.preventDefault()
+})
 document.addEventListener('input', (event) => {
   const control = event.target
   if (control.matches('[data-search]')) return filterCatalog(control)
   if (control.closest('#profile-form')) {
+    clearConflict()
     const model = control.closest('[data-model]')
     const plugin = control.closest('[data-managed-plugin]')
     if (plugin) plugin.dataset.searchKey = [...plugin.querySelectorAll('input')].map((input) => input.value).join(' ').toLocaleLowerCase('ru')
@@ -552,6 +635,7 @@ document.addEventListener('submit', async (event) => {
   event.preventDefault()
   const formID = form.getAttribute('id')
   if (formID === 'profile-form') {
+    clearConflict()
     const invalid = form.querySelector('input:invalid, textarea:invalid')
     if (invalid) {
       revealField(invalid)
@@ -560,7 +644,7 @@ document.addEventListener('submit', async (event) => {
     }
   }
   const button = event.submitter
-  if (button) button.disabled = true
+  if (button && formID !== 'profile-form') button.disabled = true
   const formData = new FormData(form)
   const errorNode = form.querySelector('.error-text')
   if (errorNode) errorNode.textContent = ''
@@ -617,15 +701,40 @@ document.addEventListener('submit', async (event) => {
         control.setCustomValidity(message)
         throw Object.assign(new Error(message), { control })
       }
-      return { id, name: input('name').value, upstream: input('upstream').value.trim(), context: input('context').valueAsNumber,
+      return { id, name: input('name').value.trim(), upstream: input('upstream').value.trim(), context: input('context').valueAsNumber,
         output: input('output').valueAsNumber, tools: input('tools').checked, request }
     })
     const plugins = [...form.querySelectorAll('[data-managed-plugin]')].map((row) => ({
-      package: row.querySelector('[name="plugin-package"]').value,
-      version: row.querySelector('[name="plugin-version"]').value,
+      package: row.querySelector('[name="plugin-package"]').value.trim(),
+      version: row.querySelector('[name="plugin-version"]').value.trim(),
     }))
+    const draft = { models, defaultModel, plugins, jsonc: formData.get('jsonc'), revision: profile.revision }
+    for (const [selector, label] of [['[data-model] [name="id"]', 'ID модели'], ['[name="plugin-package"]', 'Имя пакета']]) {
+      const seen = new Set()
+      for (const control of form.querySelectorAll(selector)) {
+        const value = control.value.trim()
+        if (seen.has(value)) throw Object.assign(new Error(`${label} «${value}» повторяется. Укажите уникальное значение.`), { control })
+        seen.add(value)
+      }
+    }
+    const changes = profileChanges(profile, draft)
+    if (!changes.length) {
+      applyPublishedProfile()
+      return announce('Профиль совпадает с опубликованной версией.')
+    }
+    const accepted = await confirmAction(button, { title: 'Проверка изменений', description: `После публикации эти настройки войдут в корпоративный профиль v${profile.revision + 1}.`, content: reviewMarkup(changes), cancel: 'Вернуться к правкам', accept: `Опубликовать v${profile.revision + 1}` })
+    if (!accepted) return
+    if (button) button.disabled = true
     form.inert = true
-    profile = await api(form.action, { method: 'PUT', body: { models, defaultModel, plugins, jsonc: formData.get('jsonc'), revision: profile.revision } })
+    try {
+      profile = await api(form.action, { method: 'PUT', body: draft })
+    } catch (error) {
+      if (error.status === 409) {
+        offerConflictRecovery(draft)
+        throw new Error('Другой администратор уже опубликовал новую версию. Ваши правки остались в форме. Скачайте копию черновика и сравните его с актуальным профилем.')
+      }
+      throw error
+    }
     form.inert = false
     applyPublishedProfile()
     document.querySelector('[data-admin-link][aria-current]').focus()
