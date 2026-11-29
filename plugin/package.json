@@ -1,0 +1,9 @@
+{
+  "name": "@company/opencode-gateway",
+  "version": "1.1.0",
+  "description": "OpenCode v2 plugin for company gateway status and profile synchronisation",
+  "type": "module",
+  "exports": "./index.js",
+  "files": ["index.js", "profile-sync.js"],
+  "publishConfig": { "access": "restricted" }
+}

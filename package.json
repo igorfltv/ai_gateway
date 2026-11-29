@@ -1,0 +1,15 @@
+{
+  "name": "opencode-company-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node src/server.mjs", "test": "node --test" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ajv": "8.20.0",
+    "express": "5.3.0",
+    "jsonc-parser": "3.3.1",
+    "openid-client": "6.9.1"
+  }
+}
