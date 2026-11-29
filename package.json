@@ -4,12 +4,19 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.13" },
-  "scripts": { "start": "node src/server.mjs", "test": "node --test" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"src/*.mjs\" --test-coverage-include=\"plugin/*.js\" --test-coverage-include=\"public/profile-changes.js\" --test-coverage-lines=95 --test-coverage-branches=85 --test-coverage-functions=90"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "ajv": "8.20.0",
     "express": "5.3.0",
     "jsonc-parser": "3.3.1",
     "openid-client": "6.9.1"
+  },
+  "devDependencies": {
+    "playwright": "1.59.1"
   }
 }

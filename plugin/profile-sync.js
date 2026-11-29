@@ -16,7 +16,7 @@ async function gatewayConnection(ctx) {
   const connection = await ctx.integration.connection.active(url.origin)
   if (!connection) return
   const value = await ctx.integration.connection.resolve(connection)
-  if (value?.type !== 'key' || !installationKey.test(value.key)) return
+  if (value?.type !== 'key' || typeof value.key !== 'string' || !installationKey.test(value.key)) return
   const applied = Object.entries(provider.headers ?? {}).find(([name]) => name.toLowerCase() === revisionHeader)?.[1]
   return { origin: url.origin, key: value.key, applied }
 }
@@ -67,7 +67,7 @@ export function syncProfile(ctx) {
         return
       }
       const { revision } = await response.json()
-      if (!lifetime.signal.aborted && /^[a-f0-9]{64}$/.test(revision) && revision !== applied) {
+      if (!lifetime.signal.aborted && typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision) && revision !== applied) {
         await signalConfigChange()
       }
     } catch {

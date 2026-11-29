@@ -2,13 +2,13 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { randomUUID } from 'node:crypto'
 import { now } from './store.mjs'
-import { InputError } from './profile.mjs'
+import { InputError, isObject } from './profile.mjs'
 
-function demoCompletion(req, res, body, model, record) {
+function demoCompletion(res, body, model, record) {
   const lastUser = [...body.messages].reverse().find((message) => message.role === 'user')
   const text = typeof lastUser?.content === 'string' ? lastUser.content : JSON.stringify(lastUser?.content ?? '')
   const toolResult = body.messages.at(-1)?.role === 'tool'
-  const tool = body.tools?.find((entry) => entry.function?.name?.includes('demo_issue'))
+  const tool = body.tools?.find((entry) => typeof entry.function?.name === 'string' && entry.function.name.includes('demo_issue'))
   const toolCall = tool && !toolResult && /DEMO-1|demo.issue/i.test(text)
   const message = toolCall
     ? { tool_calls: [{ index: 0, id: 'call_demo', type: 'function', function: { name: tool.function.name, arguments: '{"id":"DEMO-1"}' } }] }
@@ -48,8 +48,9 @@ export function installInference(app, store, config, device) {
     const body = req.body
     const model = profile().models.find(({ id }) => id === body?.model)
     if (!model) throw new InputError('Модель недоступна. Обновите конфигурацию OpenCode.', 403)
-    if (!Array.isArray(body.messages) || (body.tools !== undefined && !Array.isArray(body.tools))) {
-      throw new InputError('messages и tools должны быть массивами.')
+    if (!Array.isArray(body.messages) || body.messages.some((message) => !isObject(message) || typeof message.role !== 'string')
+      || (body.tools !== undefined && (!Array.isArray(body.tools) || body.tools.some((tool) => !isObject(tool))))) {
+      throw new InputError('messages должен содержать объекты с ролью, а tools — объекты инструментов.')
     }
     const record = () => store.run('UPDATE devices SET first_model=COALESCE(first_model, ?) WHERE id=?', now(), req.device.id)
     const { models, route, plugins, provider, ...request } = body
@@ -64,7 +65,7 @@ export function installInference(app, store, config, device) {
       delete request.tool_choice
       delete request.parallel_tool_calls
     }
-    if (config.demo && !config.openRouterKey) return demoCompletion(req, res, request, model, record)
+    if (config.demo && !config.openRouterKey) return demoCompletion(res, request, model, record)
     const closed = new AbortController()
     const abort = () => closed.abort()
     res.once('close', abort)

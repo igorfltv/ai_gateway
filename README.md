@@ -58,8 +58,17 @@ npm publish ./plugin --registry https://artifactory.company.com/artifactory/api/
 3. Через корпоративный менеджер секретов создайте Kubernetes Secret `opencode-gateway-secrets` с ключами `OIDC_CLIENT_SECRET`, `OPENROUTER_API_KEY`, `GATEWAY_ENCRYPTION_KEY`. Последний содержит 32 случайных байта в base64. Сохраняйте тот же ключ при обновлениях, иначе сохранённые MCP-токены нельзя будет расшифровать.
 4. Выполните `kubectl apply -k deploy/k8s`. Направьте HTTPS-маршруты gateway через ваш Ingress или reverse proxy. Для inference и MCP сохраняйте потоковую передачу и задайте подходящие таймауты. Если действующий сайт использует те же пути, выделите gateway собственный HTTPS-origin и свяжите кабинеты ссылкой. Upstream MCP должен быть доступен по сети из Pod.
 
+Проверьте манифесты командой `kubectl kustomize deploy/k8s`.
+
+## Тесты
+
 ```sh
 npm ci
+npx playwright install chromium
 npm test
-kubectl kustomize deploy/k8s
+npm run test:coverage
 ```
+
+`npm test` запускает серверные, интеграционные и браузерные тесты. Для Linux с отсутствующими системными библиотеками установите Chromium командой `npx playwright install --with-deps chromium`. OIDC, OpenRouter и внешний MCP проверяются с тестовыми ответами, поэтому корпоративные учётные данные не нужны.
+
+`npm run test:coverage` выполняет тот же набор и проверяет пороги для серверных модулей, плагина синхронизации и логики просмотра изменений профиля. Браузерные сценарии и команда входа из манифеста проходят отдельные сквозные проверки в этом же наборе.

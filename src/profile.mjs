@@ -3,6 +3,7 @@ import Ajv2020 from 'ajv/dist/2020.js'
 import { parse, printParseErrorCode } from 'jsonc-parser'
 
 export const credential = '{env:COMPANY_GATEWAY_KEY}'
+const revisionHeader = 'X-Company-Profile-Revision'
 const schema = JSON.parse(readFileSync(new URL('./opencode.schema.json', import.meta.url)))
 const modelSchema = JSON.parse(readFileSync(new URL('./model.schema.json', import.meta.url)))
 const validate = new Ajv2020({ strict: false, allErrors: true, validateFormats: false })
@@ -103,6 +104,8 @@ export function renderProfile(profile, origin, connections = [], revision) {
     if (rawPackages.has(name)) throw new InputError(`Плагин ${name} уже указан в JSONC. Оставьте его в одном списке.`)
     return `${name}@${version}`
   })
+  const headers = revision ? Object.fromEntries(Object.entries(overrides.headers ?? {})
+    .filter(([name]) => name.toLowerCase() !== revisionHeader.toLowerCase())) : undefined
   return {
     ...raw,
     $schema: 'https://opencode.ai/config.json',
@@ -116,7 +119,7 @@ export function renderProfile(profile, origin, connections = [], revision) {
     providers: { ...raw.providers, company: {
       ...overrides, name: 'Company Gateway', package: '@opencode/ai/providers/openai-compatible',
       settings: { ...overrides.settings, baseURL: `${origin}/v1`, apiKey: credential },
-      ...(revision ? { headers: { ...overrides.headers, 'X-Company-Profile-Revision': revision } } : {}),
+      ...(headers ? { headers: { ...headers, [revisionHeader]: revision } } : {}),
       models,
     } },
     mcp: renderMcp(raw.mcp ?? {}, origin, connections),

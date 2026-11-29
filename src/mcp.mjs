@@ -15,9 +15,12 @@ const demoTool = {
 export function registryFromEnv(env, demo) {
   const registry = new Map()
   if (demo) registry.set('demo', { id: 'demo', name: 'Demo Issues', description: 'Тестовый трекер задач для первого вызова MCP.', demo: true })
-  for (const item of JSON.parse(env.MCP_CATALOG ?? '[]')) {
-    const url = new URL(item.url)
-    if (!idPattern.test(item.id) || registry.has(item.id) || url.protocol !== 'https:' || url.username || url.password || url.hash
+  const catalog = JSON.parse(env.MCP_CATALOG ?? '[]')
+  if (!Array.isArray(catalog)) throw new Error('MCP_CATALOG must be an array')
+  for (const item of catalog) {
+    const url = typeof item?.url === 'string' ? URL.parse(item.url) : null
+    if (typeof item?.id !== 'string' || !idPattern.test(item.id) || registry.has(item.id)
+      || !url || url.protocol !== 'https:' || url.username || url.password || url.hash
       || typeof item.name !== 'string' || !item.name.trim()) throw new Error('Invalid MCP_CATALOG entry')
     registry.set(item.id, { id: item.id, name: item.name, description: item.description ?? '', url: url.href })
   }
